@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - change: convert to ESM, require Node 24+
 - change: exports map; no deep imports
-- change: async scan() replaces get_spamd_socket()
+- change: scan() replaces get_spamd_socket()
 - feat: .d.ts generated from JSDoc
 - dep: use the @haraka/* libraries
 - fix: no crash if the client leaves mid-connect
