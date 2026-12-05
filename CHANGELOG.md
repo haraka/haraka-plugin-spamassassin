@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - fix: bad spamd_socket: log and continue
 - fix: all-recipients user: log and continue
 - fix: leave a stream another plugin is piping
+- fix: finish the scan inside the hook timeout
 
 ### [1.1.2] - 2026-06-20
 

@@ -108,7 +108,17 @@ export function scan(connection, headers) {
     let connected = false
     let piping = false
 
+    // The idle timeouts below can outlast Haraka's hook timeout, which would
+    // DENYSOFT regardless of the defer.* settings. Stop a second short of
+    // it, or at half of it when that is shorter.
+    const hook_ms = (this.timeout || 30) * 1000
+    const deadline = setTimeout(
+      () => socket.emit('timeout'),
+      Math.max(hook_ms - 1000, hook_ms / 2),
+    )
+
     const finish = (err) => {
+      clearTimeout(deadline)
       // unpipe() before destroy(): haraka/message-stream#22. Only our own
       // pipe: if pipe() threw, the stream belongs to someone else.
       if (piping) txn.message_stream.unpipe()
@@ -121,12 +131,12 @@ export function scan(connection, headers) {
 
     socket.on('connect', () => {
       connected = true
-      if (!connection.transaction) return finish() // client gone
+      if (connection.transaction !== txn) return finish() // client gone
       socket.setTimeout((parseInt(main.results_timeout) || 300) * 1000)
       socket.write(`${headers.join('\r\n')}\r\n`)
       try {
         // throws if the stream is already being piped
-        connection.transaction.message_stream.pipe(socket)
+        txn.message_stream.pipe(socket)
         piping = true
       } catch (err) {
         finish(err)

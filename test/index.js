@@ -246,6 +246,30 @@ describe('spamassassin', () => {
       }, fx.connection)
     })
 
+    it(
+      'defers a scan that outlasts the hook timeout',
+      { timeout: 5000 },
+      (t, done) => {
+        const sockets = []
+        server = net.createServer({ allowHalfOpen: true }, (s) => {
+          sockets.push(s)
+          s.on('data', () => {})
+        })
+        server.listen(0, '127.0.0.1', () => {
+          fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
+          fx.plugin.cfg.defer = { scan_timeout: true }
+          fx.plugin.timeout = 1
+          const started = Date.now()
+          fx.plugin.spamassassin_data_post((...args) => {
+            for (const s of sockets) s.destroy()
+            assert.deepEqual(args, [DENYSOFT, 'spamd scan timeout'])
+            assert.ok(Date.now() - started < 1000)
+            done()
+          }, fx.connection)
+        })
+      },
+    )
+
     it('leaves a stream that is already piping alone', (t, done) => {
       server = net.createServer((s) => s.on('data', () => {}))
       server.listen(0, '127.0.0.1', () => {

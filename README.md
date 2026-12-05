@@ -99,6 +99,10 @@ spamassassin.ini
 
   Time in seconds to wait for results from spamd
 
+  Either wait ends one second before the plugin's hook timeout
+  (`spamassassin.timeout`, else `plugin_timeout`, default 30), or at half of
+  it when that is shorter, so the `defer` settings decide the outcome.
+
 ### [check]
 
 The optional check section can allow skipping SpamAssassin check for remote connection
