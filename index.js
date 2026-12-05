@@ -1,12 +1,11 @@
-'use strict'
 // Call spamassassin via spamd
 
-const net = require('node:net')
+import net from 'node:net'
 
-const utils = require('haraka-utils')
-const net_utils = require('haraka-net-utils')
+import * as net_utils from '@haraka/net-utils'
+import * as utils from '@haraka/utils'
 
-exports.register = function () {
+export function register() {
   this.load_spamassassin_ini()
   // explicit hook (not magic hook_data_post) so the plugin can be inherited;
   // don't rename. guarded so inheritors don't re-register. haraka/Haraka#3604
@@ -14,7 +13,7 @@ exports.register = function () {
     this.register_hook('data_post', 'spamassassin_data_post')
 }
 
-exports.load_spamassassin_ini = function () {
+export function load_spamassassin_ini() {
   this.cfg = this.config.get(
     'spamassassin.ini',
     {
@@ -59,36 +58,102 @@ exports.load_spamassassin_ini = function () {
   }
 }
 
-exports.spamassassin_data_post = function (next, connection) {
+// [defer.* setting, DENYSOFT message] for each kind of scan failure
+const DEFERRALS = {
+  SPAMD_CONNECT_TIMEOUT: ['connect_timeout', 'spamd connect timeout'],
+  SPAMD_SCAN_TIMEOUT: ['scan_timeout', 'spamd scan timeout'],
+}
+
+export async function spamassassin_data_post(next, connection) {
   if (this.should_skip(connection)) return next()
 
   const txn = connection.transaction
   txn.remove_header(this.cfg.main.spamc_auth_header) // just to be safe
 
-  const username = this.get_spamd_username(connection)
-  const headers = this.get_spamd_headers(connection, username)
-  const socket = this.get_spamd_socket(next, connection, headers)
-
-  const lines = []
   const start = Date.now()
+  let raw
+  try {
+    const username = this.get_spamd_username(connection)
+    const headers = this.get_spamd_headers(connection, username)
+    raw = await this.scan(connection, headers)
+  } catch (err) {
+    connection.transaction?.results.add(this, { err: err.message })
+    const [setting, msg] = DEFERRALS[err.code] ?? ['error', 'spamd scan error']
+    if (this.cfg.defer?.[setting]) return next(DENYSOFT, msg)
+    return next()
+  }
 
-  socket.on('line', (line) => {
-    connection.logprotocol(this, `Spamd C: ${line}`)
-    lines.push(line.replace(/\r?\n/, ''))
-  })
+  if (!connection.transaction) return next() // client gone
+  const spamd_response = this.parse_spamassassin(raw)
+  next(...this.handle_spamassassin(connection, spamd_response, start))
+}
 
-  socket.once('end', () => {
-    if (!connection.transaction) return socket.nextOnce() // client gone
-    const spamd_response = this.parse_spamassassin(lines.join('\n'))
-    socket.nextOnce(
-      ...this.handle_spamassassin(connection, spamd_response, start),
+/**
+ * Sends the transaction's message to spamd.
+ * @param {object} connection
+ * @param {string[]} headers the SPAMC request headers
+ * @returns {Promise<string>} spamd's reply; '' if the transaction went away.
+ *   Rejects on a socket error, or with code SPAMD_CONNECT_TIMEOUT or SPAMD_SCAN_TIMEOUT.
+ */
+export function scan(connection, headers) {
+  const txn = connection.transaction
+  const { main } = this.cfg
+  return new Promise((resolve, reject) => {
+    const ep = net_utils.endpoint(main.spamd_socket, 783)
+    if (ep instanceof Error) throw ep
+
+    const socket = new net.Socket()
+    net_utils.add_line_processor(socket)
+    const lines = []
+    let connected = false
+    let piping = false
+
+    const finish = (err) => {
+      // unpipe() before destroy(): haraka/message-stream#22. Only our own
+      // pipe: if pipe() threw, the stream belongs to someone else.
+      if (piping) txn.message_stream.unpipe()
+      if (!socket.destroyed) socket.destroy()
+      if (err) reject(err)
+      else resolve(lines.join('\n'))
+    }
+    const fail = (code, message) =>
+      finish(Object.assign(new Error(message), { code }))
+
+    socket.on('connect', () => {
+      connected = true
+      if (!connection.transaction) return finish() // client gone
+      socket.setTimeout((parseInt(main.results_timeout) || 300) * 1000)
+      socket.write(`${headers.join('\r\n')}\r\n`)
+      try {
+        // throws if the stream is already being piped
+        connection.transaction.message_stream.pipe(socket)
+        piping = true
+      } catch (err) {
+        finish(err)
+      }
+    })
+    socket.on('line', (line) => {
+      connection.logprotocol(this, `Spamd C: ${line}`)
+      lines.push(line.replace(/\r?\n/, ''))
+    })
+    socket.on('error', (err) =>
+      finish(new Error(`socket error: ${err.message}`)),
     )
+    socket.on('timeout', () => {
+      if (connected) fail('SPAMD_SCAN_TIMEOUT', 'timeout waiting for results')
+      else fail('SPAMD_CONNECT_TIMEOUT', 'socket connect timeout')
+    })
+    socket.once('end', () => finish())
+
+    socket.setTimeout((parseInt(main.connect_timeout) || 30) * 1000)
+    if (ep.path) socket.connect(ep.path)
+    else socket.connect(ep.port, ep.host)
   })
 }
 
 // parse a raw spamd response into a result object. reusable by inheriting
 // plugins (e.g. @haraka/plugin-ecsd). See haraka/Haraka#3604.
-exports.parse_spamassassin = function (raw) {
+export function parse_spamassassin(raw) {
   const spamd_response = { headers: {} }
   let state = 'line0'
   let last_header
@@ -146,7 +211,7 @@ function extract_tests(spamd_response) {
 // handle a parsed spamd response (annotate + headers + reject decision).
 // I/O-free so inheriting plugins can reuse it; returns next() args ([] = CONT).
 // See haraka/Haraka#3604.
-exports.handle_spamassassin = function (connection, spamd_response, start) {
+export function handle_spamassassin(connection, spamd_response, start) {
   const txn = connection.transaction
   if (!txn) return []
 
@@ -167,7 +232,7 @@ exports.handle_spamassassin = function (connection, spamd_response, start) {
   return []
 }
 
-exports.fixup_old_headers = function (txn) {
+export function fixup_old_headers(txn) {
   const action = this.cfg.main.old_headers_action
   const { headers } = txn.notes.spamassassin
 
@@ -197,7 +262,7 @@ exports.fixup_old_headers = function (txn) {
   }
 }
 
-exports.munge_subject = function (conn, score) {
+export function munge_subject(conn, score) {
   const munge = this.cfg.main.munge_subject_threshold
   if (!munge) return
   if (parseFloat(score) < parseFloat(munge)) return
@@ -215,7 +280,7 @@ exports.munge_subject = function (conn, score) {
   )
 }
 
-exports.do_header_updates = function (conn, spamd_response) {
+export function do_header_updates(conn, spamd_response) {
   if (spamd_response.flag) {
     // X-Spam-Flag is added by SpamAssassin
     conn.transaction.remove_header('precedence')
@@ -242,7 +307,7 @@ exports.do_header_updates = function (conn, spamd_response) {
   }
 }
 
-exports.score_too_high = function (conn, spamd_response) {
+export function score_too_high(conn, spamd_response) {
   const { score } = spamd_response
   if (conn.relaying) {
     const rmax = this.cfg.main.relay_reject_threshold
@@ -257,7 +322,7 @@ exports.score_too_high = function (conn, spamd_response) {
   return ''
 }
 
-exports.get_spamd_username = function (conn) {
+export function get_spamd_username(conn) {
   let user = conn.transaction.notes.spamd_user // 1st priority
   if (user && user !== undefined) return user
 
@@ -270,7 +335,7 @@ exports.get_spamd_username = function (conn) {
     return conn.transaction.rcpt_to[0].address
   }
   if (user === 'all-recipients') {
-    throw 'Unimplemented'
+    throw new Error('Unimplemented: spamd_user=all-recipients')
     // TODO: pass the message through SA for each recipient. Then apply
     // the least strict result to the connection. That is useful when
     // one user blacklists a sender that another user wants to get mail
@@ -279,7 +344,7 @@ exports.get_spamd_username = function (conn) {
   return user
 }
 
-exports.get_spamd_headers = function (conn, username) {
+export function get_spamd_headers(conn, username) {
   // http://svn.apache.org/repos/asf/spamassassin/trunk/spamd/PROTOCOL
   const headers = [
     'HEADERS SPAMC/1.4',
@@ -295,78 +360,7 @@ exports.get_spamd_headers = function (conn, username) {
   return headers
 }
 
-exports.get_spamd_socket = function (next, conn, headers) {
-  const plugin = this
-  const txn = conn.transaction
-
-  const socket = new net.Socket()
-  socket.is_connected = false
-  net_utils.add_line_processor(socket)
-  const results_timeout = parseInt(plugin.cfg.main.results_timeout) || 300
-
-  // Idempotent terminal handler; exposed on the socket so hook_data_post's
-  // 'end' handler shares the guard. unpipe() before destroy() — see
-  // haraka/message-stream#22.
-  let calledNext = false
-  socket.nextOnce = function (code, msg) {
-    if (txn?.message_stream) txn.message_stream.unpipe()
-    if (!socket.destroyed) socket.destroy()
-    if (calledNext) return
-    calledNext = true
-    if (code) return next(code, msg)
-    return next()
-  }
-
-  socket.on('connect', function () {
-    // Abort if the transaction is gone
-    if (!txn) {
-      plugin.logwarn(conn, 'Transaction gone, cancelling SPAMD connection')
-      socket.end()
-      return
-    }
-
-    this.is_connected = true
-    // Reset timeout
-    this.setTimeout(results_timeout * 1000)
-    socket.write(`${headers.join('\r\n')}\r\n`)
-    conn.transaction.message_stream.pipe(socket)
-  })
-
-  socket.on('error', (err) => {
-    if (txn) txn.results.add(plugin, { err: `socket error: ${err.message}` })
-    if (plugin.cfg.defer.error)
-      return socket.nextOnce(DENYSOFT, 'spamd scan error')
-    return socket.nextOnce()
-  })
-
-  socket.on('timeout', function () {
-    if (!this.is_connected) {
-      if (txn) txn.results.add(plugin, { err: `socket connect timeout` })
-      if (plugin.cfg.defer.connect_timeout)
-        return socket.nextOnce(DENYSOFT, 'spamd connect timeout')
-    } else {
-      if (txn) txn.results.add(plugin, { err: `timeout waiting for results` })
-      if (plugin.cfg.defer.scan_timeout)
-        return socket.nextOnce(DENYSOFT, 'spamd scan timeout')
-    }
-    return socket.nextOnce()
-  })
-
-  const connect_timeout = parseInt(plugin.cfg.main.connect_timeout) || 30
-  socket.setTimeout(connect_timeout * 1000)
-
-  const ep = net_utils.endpoint(plugin.cfg.main.spamd_socket, 783)
-  if (ep instanceof Error) throw ep
-  if (ep.path) {
-    socket.connect(ep.path)
-  } else {
-    socket.connect(ep.port, ep.host)
-  }
-
-  return socket
-}
-
-exports.log_results = function (conn, spamd_response) {
+export function log_results(conn, spamd_response) {
   const cfg = this.cfg.main
   const reject_threshold = conn.relaying
     ? cfg.relay_reject_threshold || cfg.reject_threshold
@@ -389,7 +383,7 @@ exports.log_results = function (conn, spamd_response) {
   })
 }
 
-exports.should_skip = function (connection = {}) {
+export function should_skip(connection = {}) {
   const { transaction } = connection
   if (!transaction) return true
 
