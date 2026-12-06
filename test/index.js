@@ -1,22 +1,23 @@
-'use strict'
-const assert = require('node:assert')
-const net = require('node:net')
-const { PassThrough } = require('node:stream')
-const { afterEach, beforeEach, describe, it } = require('node:test')
+import assert from 'node:assert'
+import net from 'node:net'
+import { PassThrough } from 'node:stream'
+import { afterEach, beforeEach, describe, it } from 'node:test'
 
-const { Address } = require('@haraka/email-address')
-const { makeConnection, makePlugin } = require('haraka-test-fixtures')
+import { Address } from '@haraka/email-address'
+import { makeConnection, makePlugin } from '@haraka/test-fixtures'
+
+const fx = {}
 
 const _set_up = (t, done) => {
-  this.plugin = makePlugin('spamassassin', { register: false })
-  this.plugin.cfg = {
+  fx.plugin = makePlugin('spamassassin', { register: false })
+  fx.plugin.cfg = {
     main: {
       spamc_auth_header: 'X-Haraka-Relaying123',
     },
     check: {},
   }
 
-  this.connection = makeConnection({ withTxn: true })
+  fx.connection = makeConnection({ withTxn: true })
 
   done()
 }
@@ -26,13 +27,13 @@ describe('spamassassin', () => {
 
   describe('register', () => {
     it('loads the spamassassin plugin', () => {
-      assert.equal('spamassassin', this.plugin.name)
+      assert.equal('spamassassin', fx.plugin.name)
     })
 
     it('register loads spamassassin.ini', () => {
-      this.plugin.register()
-      assert.ok(this.plugin.cfg)
-      assert.ok(this.plugin.cfg.main.spamd_socket)
+      fx.plugin.register()
+      assert.ok(fx.plugin.cfg)
+      assert.ok(fx.plugin.cfg.main.spamd_socket)
     })
   })
 
@@ -40,39 +41,36 @@ describe('spamassassin', () => {
     beforeEach(_set_up)
 
     it('loads spamassassin.ini', () => {
-      assert.equal(undefined, this.plugin.cfg.main.spamd_socket)
-      this.plugin.load_spamassassin_ini()
-      assert.ok(this.plugin.cfg.main.spamd_socket)
-      assert.equal(this.plugin.cfg.main.spamc_auth_header, 'X-Haraka-Relay')
+      assert.equal(undefined, fx.plugin.cfg.main.spamd_socket)
+      fx.plugin.load_spamassassin_ini()
+      assert.ok(fx.plugin.cfg.main.spamd_socket)
+      assert.equal(fx.plugin.cfg.main.spamc_auth_header, 'X-Haraka-Relay')
     })
   })
 
   describe('should_skip', () => {
     it('max_size not set', () => {
-      assert.equal(false, this.plugin.should_skip(this.connection))
+      assert.equal(false, fx.plugin.should_skip(fx.connection))
     })
 
     it('max_size 10, data_bytes 9 = false', () => {
-      this.plugin.cfg.main = { max_size: 10 }
-      this.connection.transaction.data_bytes = 9
-      assert.equal(false, this.plugin.should_skip(this.connection))
+      fx.plugin.cfg.main = { max_size: 10 }
+      fx.connection.transaction.data_bytes = 9
+      assert.equal(false, fx.plugin.should_skip(fx.connection))
     })
 
     it('max_size 10, data_bytes 11 = true', () => {
-      this.plugin.cfg.main = { max_size: 10 }
-      this.connection.transaction.data_bytes = 11
-      assert.equal(true, this.plugin.should_skip(this.connection))
+      fx.plugin.cfg.main = { max_size: 10 }
+      fx.connection.transaction.data_bytes = 11
+      assert.equal(true, fx.plugin.should_skip(fx.connection))
     })
   })
 
   describe('get_spamd_headers', () => {
     it('returns a spamd protocol request', () => {
-      this.connection.transaction.mail_from = new Address('<matt@example.com>')
-      this.connection.transaction.uuid = 'THIS-IS-A-TEST-UUID'
-      const headers = this.plugin.get_spamd_headers(
-        this.connection,
-        'test_user',
-      )
+      fx.connection.transaction.mail_from = new Address('<matt@example.com>')
+      fx.connection.transaction.uuid = 'THIS-IS-A-TEST-UUID'
+      const headers = fx.plugin.get_spamd_headers(fx.connection, 'test_user')
       const expected_headers = [
         'HEADERS SPAMC/1.4',
         'User: test_user',
@@ -88,13 +86,10 @@ describe('spamassassin', () => {
     beforeEach(_set_up)
 
     it('returns a spamd protocol request when relaying', () => {
-      this.connection.transaction.mail_from = new Address('<matt@example.com>')
-      this.connection.transaction.uuid = 'THIS-IS-A-TEST-UUID'
-      this.connection.set('relaying', true)
-      const headers = this.plugin.get_spamd_headers(
-        this.connection,
-        'test_user',
-      )
+      fx.connection.transaction.mail_from = new Address('<matt@example.com>')
+      fx.connection.transaction.uuid = 'THIS-IS-A-TEST-UUID'
+      fx.connection.set('relaying', true)
+      const headers = fx.plugin.get_spamd_headers(fx.connection, 'test_user')
       const expected_headers = [
         'HEADERS SPAMC/1.4',
         'User: test_user',
@@ -111,25 +106,25 @@ describe('spamassassin', () => {
     beforeEach(_set_up)
 
     it('default', () => {
-      assert.equal('default', this.plugin.get_spamd_username(this.connection))
+      assert.equal('default', fx.plugin.get_spamd_username(fx.connection))
     })
 
     it('set in txn.notes.spamd_user', () => {
-      this.connection.transaction.notes.spamd_user = 'txuser'
-      assert.equal('txuser', this.plugin.get_spamd_username(this.connection))
+      fx.connection.transaction.notes.spamd_user = 'txuser'
+      assert.equal('txuser', fx.plugin.get_spamd_username(fx.connection))
     })
 
     it('set in cfg.main.spamd_user', () => {
-      this.plugin.cfg.main.spamd_user = 'cfguser'
-      assert.equal('cfguser', this.plugin.get_spamd_username(this.connection))
+      fx.plugin.cfg.main.spamd_user = 'cfguser'
+      assert.equal('cfguser', fx.plugin.get_spamd_username(fx.connection))
     })
 
     it('set to first-recipient', () => {
-      this.plugin.cfg.main.spamd_user = 'first-recipient'
-      this.connection.transaction.rcpt_to = [new Address('<matt@example.com>')]
+      fx.plugin.cfg.main.spamd_user = 'first-recipient'
+      fx.connection.transaction.rcpt_to = [new Address('<matt@example.com>')]
       assert.equal(
         'matt@example.com',
-        this.plugin.get_spamd_username(this.connection),
+        fx.plugin.get_spamd_username(fx.connection),
       )
     })
   })
@@ -138,32 +133,29 @@ describe('spamassassin', () => {
     beforeEach(_set_up)
 
     it('no threshhold is not too high', () => {
-      assert.ok(!this.plugin.score_too_high(this.connection, { score: 5 }))
+      assert.ok(!fx.plugin.score_too_high(fx.connection, { score: 5 }))
     })
 
     it('too high score is too high', () => {
-      this.plugin.cfg.main.reject_threshold = 5
+      fx.plugin.cfg.main.reject_threshold = 5
       assert.equal(
         'spam score exceeded threshold',
-        this.plugin.score_too_high(this.connection, { score: 6 }),
+        fx.plugin.score_too_high(fx.connection, { score: 6 }),
       )
     })
 
     it('ok score with relaying is ok', () => {
-      this.connection.relaying = true
-      this.plugin.cfg.main.relay_reject_threshold = 7
-      assert.equal(
-        '',
-        this.plugin.score_too_high(this.connection, { score: 6 }),
-      )
+      fx.connection.relaying = true
+      fx.plugin.cfg.main.relay_reject_threshold = 7
+      assert.equal('', fx.plugin.score_too_high(fx.connection, { score: 6 }))
     })
 
     it('too high score with relaying is too high', () => {
-      this.connection.relaying = true
-      this.plugin.cfg.main.relay_reject_threshold = 7
+      fx.connection.relaying = true
+      fx.plugin.cfg.main.relay_reject_threshold = 7
       assert.equal(
         'spam score exceeded relay threshold',
-        this.plugin.score_too_high(this.connection, { score: 8 }),
+        fx.plugin.score_too_high(fx.connection, { score: 8 }),
       )
     })
   })
@@ -173,11 +165,11 @@ describe('spamassassin', () => {
     let server
 
     beforeEach((t, done) => {
-      this.plugin = makePlugin('spamassassin', { register: false })
-      this.plugin.register()
-      this.connection = makeConnection()
-      this.connection.init_transaction()
-      const txn = this.connection.transaction
+      fx.plugin = makePlugin('spamassassin', { register: false })
+      fx.plugin.register()
+      fx.connection = makeConnection()
+      fx.connection.init_transaction()
+      const txn = fx.connection.transaction
       txn.mail_from = new Address('<m@example.com>')
       txn.rcpt_to = [new Address('<r@example.com>')]
       txn.uuid = 'TEST-UUID'
@@ -188,7 +180,9 @@ describe('spamassassin', () => {
     })
 
     afterEach((t, done) => {
-      if (server) server.close(done)
+      const s = server
+      server = null
+      if (s) s.close(done)
       else done()
     })
 
@@ -196,32 +190,116 @@ describe('spamassassin', () => {
       // Fake spamd that accepts then immediately destroys.
       server = net.createServer((s) => s.destroy())
       server.listen(0, '127.0.0.1', () => {
-        this.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
-        this.plugin.cfg.defer = {}
+        fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
+        fx.plugin.cfg.defer = {}
 
-        this.plugin.spamassassin_data_post(() => {
+        fx.plugin.spamassassin_data_post(() => {
           // After plugin returns, a second pipe must succeed — proves
           // message_stream is no longer "currently piping".
           const dest = new PassThrough()
           dest.resume()
           assert.doesNotThrow(
-            () => this.connection.transaction.message_stream.pipe(dest),
+            () => fx.connection.transaction.message_stream.pipe(dest),
             'message_stream must be free for re-pipe after socket error',
           )
           done()
-        }, this.connection)
+        }, fx.connection)
+      })
+    })
+
+    it(
+      'continues when the client leaves during the connect',
+      { timeout: 5000 },
+      (t, done) => {
+        server = net.createServer((s) => s.on('data', () => {}))
+        server.listen(0, '127.0.0.1', () => {
+          fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
+          fx.plugin.cfg.defer = {}
+          fx.plugin.spamassassin_data_post((...args) => {
+            assert.deepEqual(args, [])
+            done()
+          }, fx.connection)
+          fx.connection.transaction = null
+        })
+      },
+    )
+
+    it('continues when spamd_socket is unparseable', (t, done) => {
+      fx.plugin.cfg.main.spamd_socket = 'host:abc'
+      fx.plugin.cfg.defer = {}
+      fx.plugin.spamassassin_data_post((...args) => {
+        assert.deepEqual(args, [])
+        const r = fx.connection.transaction.results.get('spamassassin')
+        assert.match(r.err.join(), /Invalid socket address/)
+        done()
+      }, fx.connection)
+    })
+
+    it('continues when spamd_user is all-recipients', (t, done) => {
+      fx.plugin.cfg.main.spamd_user = 'all-recipients'
+      fx.plugin.cfg.defer = {}
+      fx.plugin.spamassassin_data_post((...args) => {
+        assert.deepEqual(args, [])
+        const r = fx.connection.transaction.results.get('spamassassin')
+        assert.match(r.err.join(), /Unimplemented/)
+        done()
+      }, fx.connection)
+    })
+
+    it(
+      'defers a scan that outlasts the hook timeout',
+      { timeout: 5000 },
+      (t, done) => {
+        const sockets = []
+        server = net.createServer({ allowHalfOpen: true }, (s) => {
+          sockets.push(s)
+          s.on('data', () => {})
+        })
+        server.listen(0, '127.0.0.1', () => {
+          fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
+          fx.plugin.cfg.defer = { scan_timeout: true }
+          fx.plugin.timeout = 1
+          const started = Date.now()
+          fx.plugin.spamassassin_data_post((...args) => {
+            for (const s of sockets) s.destroy()
+            assert.deepEqual(args, [DENYSOFT, 'spamd scan timeout'])
+            assert.ok(Date.now() - started < 1000)
+            done()
+          }, fx.connection)
+        })
+      },
+    )
+
+    it('leaves a stream that is already piping alone', (t, done) => {
+      server = net.createServer((s) => s.on('data', () => {}))
+      server.listen(0, '127.0.0.1', () => {
+        fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
+        fx.plugin.cfg.defer = {}
+        const stream = fx.connection.transaction.message_stream
+        let unpipes = 0
+        stream.pipe = () => {
+          throw new Error('Cannot pipe while currently piping')
+        }
+        stream.unpipe = () => unpipes++
+        fx.plugin.spamassassin_data_post((...args) => {
+          assert.deepEqual(args, [])
+          assert.equal(unpipes, 0)
+          const r = fx.connection.transaction.results.get('spamassassin')
+          assert.match(r.err.join(), /currently piping/)
+          done()
+        }, fx.connection)
       })
     })
 
     it('next() is invoked only once even if error and close both fire', (t, done) => {
       server = net.createServer((s) => s.destroy())
       server.listen(0, '127.0.0.1', () => {
-        this.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
-        this.plugin.cfg.defer = {}
+        fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${server.address().port}`
+        fx.plugin.cfg.defer = {}
         let calls = 0
-        this.plugin.spamassassin_data_post(() => {
+        fx.plugin.spamassassin_data_post(() => {
           calls++
-        }, this.connection)
+        }, fx.connection)
         setTimeout(() => {
           assert.equal(calls, 1, `next() called ${calls} times, expected 1`)
           done()
@@ -234,9 +312,9 @@ describe('spamassassin', () => {
     beforeEach(_set_up)
 
     it('is unimplemented (throws)', () => {
-      this.plugin.cfg.main.spamd_user = 'all-recipients'
+      fx.plugin.cfg.main.spamd_user = 'all-recipients'
       assert.throws(
-        () => this.plugin.get_spamd_username(this.connection),
+        () => fx.plugin.get_spamd_username(fx.connection),
         /Unimplemented/,
       )
     })
@@ -246,8 +324,8 @@ describe('spamassassin', () => {
     beforeEach(_set_up)
 
     it('applies defaults and coerces numeric thresholds', () => {
-      this.plugin.register()
-      const m = this.plugin.cfg.main
+      fx.plugin.register()
+      const m = fx.plugin.cfg.main
       assert.equal(m.old_headers_action, 'rename')
       assert.equal(m.subject_prefix, '*** SPAM ***')
       assert.equal(m.max_size, 500000)
@@ -259,37 +337,33 @@ describe('spamassassin', () => {
     beforeEach(_set_up)
 
     it('no transaction -> skip', () => {
-      assert.equal(this.plugin.should_skip({}), true)
+      assert.equal(fx.plugin.should_skip({}), true)
     })
 
     it('skips authenticated when check.authenticated=false', () => {
-      this.plugin.cfg.check.authenticated = false
-      this.connection.notes.auth_user = 'bob'
-      assert.equal(this.plugin.should_skip(this.connection), true)
+      fx.plugin.cfg.check.authenticated = false
+      fx.connection.notes.auth_user = 'bob'
+      assert.equal(fx.plugin.should_skip(fx.connection), true)
       assert.ok(
-        this.connection.transaction.results.has(this.plugin, 'skip', 'authed'),
+        fx.connection.transaction.results.has(fx.plugin, 'skip', 'authed'),
       )
     })
 
     it('skips relay when check.relay=false', () => {
-      this.plugin.cfg.check.relay = false
-      this.connection.relaying = true
-      assert.equal(this.plugin.should_skip(this.connection), true)
+      fx.plugin.cfg.check.relay = false
+      fx.connection.relaying = true
+      assert.equal(fx.plugin.should_skip(fx.connection), true)
       assert.ok(
-        this.connection.transaction.results.has(this.plugin, 'skip', 'relay'),
+        fx.connection.transaction.results.has(fx.plugin, 'skip', 'relay'),
       )
     })
 
     it('skips private_ip when check.private_ip=false', () => {
-      this.plugin.cfg.check.private_ip = false
-      this.connection.remote.is_private = true
-      assert.equal(this.plugin.should_skip(this.connection), true)
+      fx.plugin.cfg.check.private_ip = false
+      fx.connection.remote.is_private = true
+      assert.equal(fx.plugin.should_skip(fx.connection), true)
       assert.ok(
-        this.connection.transaction.results.has(
-          this.plugin,
-          'skip',
-          'private_ip',
-        ),
+        fx.connection.transaction.results.has(fx.plugin, 'skip', 'private_ip'),
       )
     })
   })
@@ -307,83 +381,83 @@ describe('spamassassin', () => {
     })
 
     it('fixup_old_headers: rename moves X-Spam-* to X-Old-*', () => {
-      const txn = this.connection.transaction
+      const txn = fx.connection.transaction
       txn.add_header('X-Spam-Status', 'old value')
       txn.notes.spamassassin = saResponse()
-      this.plugin.cfg = { main: { old_headers_action: 'rename' } }
-      this.plugin.fixup_old_headers(txn)
+      fx.plugin.cfg = { main: { old_headers_action: 'rename' } }
+      fx.plugin.fixup_old_headers(txn)
       assert.equal(txn.header.get('X-Spam-Status'), '')
       assert.match(txn.header.get('X-Old-Spam-Status'), /old value/)
     })
 
     it('fixup_old_headers: drop removes X-Spam-* headers', () => {
-      const txn = this.connection.transaction
+      const txn = fx.connection.transaction
       txn.add_header('X-Spam-Status', 'gone')
       txn.notes.spamassassin = saResponse()
-      this.plugin.cfg = { main: { old_headers_action: 'drop' } }
-      this.plugin.fixup_old_headers(txn)
+      fx.plugin.cfg = { main: { old_headers_action: 'drop' } }
+      fx.plugin.fixup_old_headers(txn)
       assert.equal(txn.header.get('X-Spam-Status'), '')
     })
 
     it('fixup_old_headers: keep leaves headers untouched', () => {
-      const txn = this.connection.transaction
+      const txn = fx.connection.transaction
       txn.add_header('X-Spam-Status', 'kept')
       txn.notes.spamassassin = saResponse()
-      this.plugin.cfg = { main: { old_headers_action: 'keep' } }
-      this.plugin.fixup_old_headers(txn)
+      fx.plugin.cfg = { main: { old_headers_action: 'keep' } }
+      fx.plugin.fixup_old_headers(txn)
       assert.match(txn.header.get('X-Spam-Status'), /kept/)
     })
 
     it('do_header_updates: adds Precedence junk when flagged', () => {
-      this.plugin.cfg = { main: { add_headers: false } }
-      this.plugin.do_header_updates(this.connection, saResponse({ flag: true }))
-      assert.match(this.connection.transaction.header.get('Precedence'), /junk/)
+      fx.plugin.cfg = { main: { add_headers: false } }
+      fx.plugin.do_header_updates(fx.connection, saResponse({ flag: true }))
+      assert.match(fx.connection.transaction.header.get('Precedence'), /junk/)
     })
 
     it('do_header_updates: legacy Status rewrites score= to hits=', () => {
-      this.plugin.cfg = { main: { add_headers: true } }
-      this.plugin.do_header_updates(
-        this.connection,
+      fx.plugin.cfg = { main: { add_headers: true } }
+      fx.plugin.do_header_updates(
+        fx.connection,
         saResponse({ headers: { Status: 'No, score=1.0 required=5.0' } }),
       )
       assert.match(
-        this.connection.transaction.header.get('X-Spam-Status'),
+        fx.connection.transaction.header.get('X-Spam-Status'),
         /hits=1\.0/,
       )
     })
 
     it('munge_subject: prefixes when score exceeds threshold', () => {
-      const txn = this.connection.transaction
+      const txn = fx.connection.transaction
       txn.add_header('Subject', 'hello there')
-      this.plugin.cfg = {
+      fx.plugin.cfg = {
         main: { munge_subject_threshold: 5, subject_prefix: '*** SPAM ***' },
       }
-      this.plugin.munge_subject(this.connection, 6)
+      fx.plugin.munge_subject(fx.connection, 6)
       assert.equal(txn.header.get('Subject'), '*** SPAM *** hello there')
     })
 
     it('munge_subject: no double-munge', () => {
-      const txn = this.connection.transaction
+      const txn = fx.connection.transaction
       txn.add_header('Subject', '*** SPAM *** hello')
-      this.plugin.cfg = {
+      fx.plugin.cfg = {
         main: { munge_subject_threshold: 5, subject_prefix: '*** SPAM ***' },
       }
-      this.plugin.munge_subject(this.connection, 9)
+      fx.plugin.munge_subject(fx.connection, 9)
       assert.equal(txn.header.get('Subject'), '*** SPAM *** hello')
     })
 
     it('munge_subject: below threshold leaves subject', () => {
-      const txn = this.connection.transaction
+      const txn = fx.connection.transaction
       txn.add_header('Subject', 'innocent')
-      this.plugin.cfg = { main: { munge_subject_threshold: 5 } }
-      this.plugin.munge_subject(this.connection, 1)
+      fx.plugin.cfg = { main: { munge_subject_threshold: 5 } }
+      fx.plugin.munge_subject(fx.connection, 1)
       assert.equal(txn.header.get('Subject'), 'innocent')
     })
 
     it('log_results records score/required/tests', () => {
-      this.plugin.cfg = { main: { reject_threshold: 5 } }
-      this.plugin.log_results(
-        this.connection,
+      fx.plugin.cfg = { main: { reject_threshold: 5 } }
+      fx.plugin.log_results(
+        fx.connection,
         saResponse({
           flag: true,
           score: '8.5',
@@ -391,7 +465,7 @@ describe('spamassassin', () => {
           tests: 'BAYES_99',
         }),
       )
-      const r = this.connection.transaction.results.get(this.plugin)
+      const r = fx.connection.transaction.results.get(fx.plugin)
       assert.equal(r.score, 8.5)
       assert.equal(r.required, 5)
       assert.equal(r.tests, 'BAYES_99')
@@ -410,11 +484,11 @@ describe('spamassassin', () => {
     }
 
     const primeTxn = (done) => {
-      this.plugin = makePlugin('spamassassin', { register: false })
-      this.plugin.register()
-      this.connection = makeConnection()
-      this.connection.init_transaction()
-      const txn = this.connection.transaction
+      fx.plugin = makePlugin('spamassassin', { register: false })
+      fx.plugin.register()
+      fx.connection = makeConnection()
+      fx.connection.init_transaction()
+      const txn = fx.connection.transaction
       txn.mail_from = new Address('<m@example.com>')
       txn.rcpt_to = [new Address('<r@example.com>')]
       txn.uuid = 'TEST-UUID'
@@ -440,17 +514,17 @@ describe('spamassassin', () => {
           'tests=BAYES_99,HTML_MESSAGE autolearn=no\r\n' +
           'X-Spam-Flag: YES\r\n'
         startSpamd(resp, (port) => {
-          this.plugin.cfg.main.spamd_socket = `127.0.0.1:${port}`
-          this.plugin.cfg.main.reject_threshold = 5
-          this.plugin.cfg.defer = {}
-          this.plugin.spamassassin_data_post((code) => {
+          fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${port}`
+          fx.plugin.cfg.main.reject_threshold = 5
+          fx.plugin.cfg.defer = {}
+          fx.plugin.spamassassin_data_post((code) => {
             assert.equal(code, DENY)
-            const sa = this.connection.transaction.notes.spamassassin
+            const sa = fx.connection.transaction.notes.spamassassin
             assert.equal(sa.flag, true)
             assert.equal(sa.score, '12.3')
             assert.equal(sa.tests, 'BAYES_99,HTML_MESSAGE')
             done()
-          }, this.connection)
+          }, fx.connection)
         })
       })
     })
@@ -463,17 +537,17 @@ describe('spamassassin', () => {
           '\r\n' +
           'X-Spam-Status: No, score=0.1 required=5.0\r\n'
         startSpamd(resp, (port) => {
-          this.plugin.cfg.main.spamd_socket = `127.0.0.1:${port}`
-          this.plugin.cfg.main.reject_threshold = 5
-          this.plugin.cfg.defer = {}
-          this.plugin.spamassassin_data_post((code) => {
+          fx.plugin.cfg.main.spamd_socket = `127.0.0.1:${port}`
+          fx.plugin.cfg.main.reject_threshold = 5
+          fx.plugin.cfg.defer = {}
+          fx.plugin.spamassassin_data_post((code) => {
             assert.equal(code, undefined)
             assert.equal(
-              this.connection.transaction.notes.spamassassin.flag,
+              fx.connection.transaction.notes.spamassassin.flag,
               false,
             )
             done()
-          }, this.connection)
+          }, fx.connection)
         })
       })
     })
@@ -482,12 +556,12 @@ describe('spamassassin', () => {
 
 describe('parse_spamassassin', () => {
   beforeEach(() => {
-    this.plugin = makePlugin('spamassassin', { register: false })
-    this.plugin.load_spamassassin_ini()
+    fx.plugin = makePlugin('spamassassin', { register: false })
+    fx.plugin.load_spamassassin_ini()
   })
 
   it('parses flag, score, required, and tests', () => {
-    const r = this.plugin.parse_spamassassin(
+    const r = fx.plugin.parse_spamassassin(
       'SPAMD/1.1 0 EX_OK\r\n' +
         'Spam: True ; 12.3 / 5.0\r\n' +
         '\r\n' +
@@ -501,7 +575,7 @@ describe('parse_spamassassin', () => {
   })
 
   it('parses a ham verdict', () => {
-    const r = this.plugin.parse_spamassassin(
+    const r = fx.plugin.parse_spamassassin(
       'SPAMD/1.1 0 EX_OK\r\nSpam: False ; 0.1 / 5.0\r\n\r\n',
     )
     assert.equal(r.flag, false)
@@ -509,7 +583,7 @@ describe('parse_spamassassin', () => {
   })
 
   it('prefers the Tests header for the tests list', () => {
-    const r = this.plugin.parse_spamassassin(
+    const r = fx.plugin.parse_spamassassin(
       'SPAMD/1.1 0 EX_OK\r\n' +
         'Spam: True ; 9.0 / 5.0\r\n' +
         '\r\n' +
@@ -521,28 +595,28 @@ describe('parse_spamassassin', () => {
 
 describe('handle_spamassassin', () => {
   beforeEach(() => {
-    this.plugin = makePlugin('spamassassin', { register: false })
-    this.plugin.load_spamassassin_ini()
-    this.connection = makeConnection({ withTxn: true })
+    fx.plugin = makePlugin('spamassassin', { register: false })
+    fx.plugin.load_spamassassin_ini()
+    fx.connection = makeConnection({ withTxn: true })
   })
 
   it('DENYs when the score exceeds reject_threshold', () => {
-    this.plugin.cfg.main.reject_threshold = 5
-    const r = this.plugin.parse_spamassassin(
+    fx.plugin.cfg.main.reject_threshold = 5
+    const r = fx.plugin.parse_spamassassin(
       'SPAMD/1.1 0 EX_OK\r\nSpam: True ; 12.3 / 5.0\r\n\r\n',
     )
-    const [code] = this.plugin.handle_spamassassin(this.connection, r)
+    const [code] = fx.plugin.handle_spamassassin(fx.connection, r)
     assert.equal(code, DENY)
-    assert.equal(this.connection.transaction.notes.spamassassin.flag, true)
+    assert.equal(fx.connection.transaction.notes.spamassassin.flag, true)
   })
 
   it('accepts under threshold and records the result', () => {
-    this.plugin.cfg.main.reject_threshold = 5
-    const r = this.plugin.parse_spamassassin(
+    fx.plugin.cfg.main.reject_threshold = 5
+    const r = fx.plugin.parse_spamassassin(
       'SPAMD/1.1 0 EX_OK\r\nSpam: False ; 0.1 / 5.0\r\n\r\n',
     )
-    const args = this.plugin.handle_spamassassin(this.connection, r)
+    const args = fx.plugin.handle_spamassassin(fx.connection, r)
     assert.deepEqual(args, [])
-    assert.equal(this.connection.transaction.notes.spamassassin.flag, false)
+    assert.equal(fx.connection.transaction.notes.spamassassin.flag, false)
   })
 })

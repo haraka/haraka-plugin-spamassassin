@@ -4,6 +4,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.0.0] - 2026-12-05
+
+- change: convert to ESM, require Node 24+
+- change: exports map; no deep imports
+- change: scan() replaces get_spamd_socket()
+- feat: .d.ts generated from JSDoc
+- dep: use the @haraka/* libraries
+- fix: no crash if the client leaves mid-connect
+- fix: bad spamd_socket: log and continue
+- fix: all-recipients user: log and continue
+- fix: leave a stream another plugin is piping
+- fix: finish the scan inside the hook timeout
+
 ### [1.1.2] - 2026-06-20
 
 - fix(data_post): route the client-gone end path through socket.nextOnce()
@@ -55,3 +68,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.1.0]: https://github.com/haraka/haraka-plugin-spamassassin/releases/tag/v1.1.0
 [1.1.1]: https://github.com/haraka/haraka-plugin-spamassassin/releases/tag/v1.1.1
 [1.1.2]: https://github.com/haraka/haraka-plugin-spamassassin/releases/tag/v1.1.2
+[2.0.0]: https://github.com/haraka/haraka-plugin-spamassassin/releases/tag/v2.0.0
