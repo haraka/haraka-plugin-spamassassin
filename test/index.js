@@ -164,7 +164,7 @@ describe('spamassassin', () => {
   describe('socket error cleanup', () => {
     let server
 
-    beforeEach((t, done) => {
+    beforeEach(async () => {
       fx.plugin = makePlugin('spamassassin', { register: false })
       fx.plugin.register()
       fx.connection = makeConnection()
@@ -176,7 +176,7 @@ describe('spamassassin', () => {
       txn.message_stream.add_line('Header: 1\r\n')
       txn.message_stream.add_line('\r\n')
       txn.message_stream.add_line('Body\r\n')
-      txn.message_stream.add_line_end(done)
+      await txn.message_stream.add_line_end()
     })
 
     afterEach((t, done) => {
@@ -483,7 +483,7 @@ describe('spamassassin', () => {
       server.listen(0, '127.0.0.1', () => cb(server.address().port))
     }
 
-    const primeTxn = (done) => {
+    const primeTxn = async () => {
       fx.plugin = makePlugin('spamassassin', { register: false })
       fx.plugin.register()
       fx.connection = makeConnection()
@@ -496,7 +496,7 @@ describe('spamassassin', () => {
       txn.message_stream.add_line('Subject: cheap pills\r\n')
       txn.message_stream.add_line('\r\n')
       txn.message_stream.add_line('buy now\r\n')
-      txn.message_stream.add_line_end(done)
+      await txn.message_stream.add_line_end()
     }
 
     afterEach((t, done) => {
@@ -505,7 +505,7 @@ describe('spamassassin', () => {
     })
 
     it('parses a spam verdict and DENYs over threshold', (t, done) => {
-      primeTxn(() => {
+      primeTxn().then(() => {
         const resp =
           'SPAMD/1.1 0 EX_OK\r\n' +
           'Spam: True ; 12.3 / 5.0\r\n' +
@@ -530,7 +530,7 @@ describe('spamassassin', () => {
     })
 
     it('passes a clean message under threshold', (t, done) => {
-      primeTxn(() => {
+      primeTxn().then(() => {
         const resp =
           'SPAMD/1.1 0 EX_OK\r\n' +
           'Spam: False ; 0.1 / 5.0\r\n' +
